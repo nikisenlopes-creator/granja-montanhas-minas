@@ -1,0 +1,248 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Granja Montanhas de Minas</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #f5f7f1; color: #263323;
+    }
+    .container {
+      max-width: 600px; margin: auto;
+      background: white; padding: 22px;
+      border-radius: 18px;
+      box-shadow: 0 3px 15px #0001;
+    }
+    header { text-align: center; margin-bottom: 25px; }
+    header h1 { color: #28643b; margin-bottom: 8px; }
+    .produto {
+      border: 1px solid #ddd; border-radius: 12px;
+      padding: 15px; margin: 12px 0;
+    }
+    .produto h3 { margin: 0 0 8px; }
+    .produto input { width: 85px; padding: 10px; }
+    label { display: block; margin-top: 15px; font-weight: bold; }
+    input, select, textarea {
+      width: 100%; padding: 12px; margin-top: 6px;
+      border: 1px solid #ccc; border-radius: 8px;
+      font-size: 16px;
+    }
+    button {
+      width: 100%; padding: 15px; margin-top: 18px;
+      background: #28643b; color: white;
+      border: 0; border-radius: 9px;
+      font-size: 17px; font-weight: bold;
+    }
+    .total { font-size: 20px; font-weight: bold; margin-top: 18px; }
+    .pix { background: #f0f7ef; padding: 14px; border-radius: 10px; }
+    #mensagem { margin-top: 15px; font-weight: bold; }
+    .aviso { color: #666; font-size: 14px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🥚 Granja Montanhas de Minas</h1>
+    <p>Ovos caipiras fresquinhos na sua casa!</p>
+    <p>Manhuaçu – MG</p>
+  </header>
+
+  <h2>Escolha seus produtos</h2>
+  <p class="aviso">Pedido mínimo: 36 ovos. Você pode combinar os produtos.</p>
+
+  <div id="produtos">Carregando produtos...</div>
+
+  <div class="total">
+    Quantidade: <span id="ovos">0</span> ovos<br>
+    Total: R$ <span id="total">0,00</span>
+  </div>
+
+  <h2>Seus dados</h2>
+
+  <form id="pedido">
+    <label>Nome completo</label>
+    <input id="nome" required>
+
+    <label>Telefone</label>
+    <input id="telefone" type="tel" required>
+
+    <label>Endereço de entrega</label>
+    <input id="endereco" required>
+
+    <label>Dia preferido para entrega</label>
+    <select id="dia" required>
+      <option value="">Selecione</option>
+      <option>Terça-feira</option>
+      <option>Quarta-feira</option>
+      <option>Quinta-feira</option>
+    </select>
+
+    <label>Forma de pagamento</label>
+    <select id="pagamento" required>
+      <option value="">Selecione</option>
+      <option value="pix">Pix</option>
+      <option value="dinheiro_entrega">Dinheiro na entrega</option>
+    </select>
+
+    <div class="pix">
+      <strong>Chave Pix CNPJ:</strong><br>
+      37.003.378/0001-59<br>
+      <span class="aviso">O pagamento será conferido pela Granja.</span>
+    </div>
+
+    <label>Observações (opcional)</label>
+    <textarea id="observacoes" rows="3"></textarea>
+
+    <button id="enviar" type="submit">Enviar pedido</button>
+  </form>
+
+  <div id="mensagem"></div>
+  <p class="aviso">
+    Seu pedido será recebido e confirmado pela Granja.
+    O envio não significa confirmação automática.
+  </p>
+</div>
+
+<script>
+const SUPABASE_URL = "https://fvbvvlztrisdkmhrjzuf.supabase.co";
+const SUPABASE_KEY = "sb_publishable___JiIvejmTQ4PjquWL6V7Q_wDUrGzNb";
+
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let produtos = [];
+let quantidades = {};
+
+function dinheiro(centavos) {
+  return (centavos / 100).toFixed(2).replace(".", ",");
+}
+
+async function carregarProdutos() {
+  const area = document.getElementById("produtos");
+
+  const { data, error } = await db
+    .from("products")
+    .select("id,name,description,eggs_per_unit,price_cents")
+    .eq("active", true)
+    .order("eggs_per_unit");
+
+  if (error) {
+    area.textContent = "Não foi possível carregar os produtos. " + error.message;
+    return;
+  }
+
+  produtos = data || [];
+
+  if (!produtos.length) {
+    area.textContent = "Nenhum produto disponível.";
+    return;
+  }
+
+  area.innerHTML = produtos.map(p => `
+    <div class="produto">
+      <h3>${p.name}</h3>
+      <p>${p.description || ""}</p>
+      <p>${p.eggs_per_unit} ovos — R$ ${dinheiro(p.price_cents)}</p>
+      <label>Quantidade</label>
+      <input type="number" min="0" max="100" value="0"
+        onchange="atualizar('${p.id}', this.value)">
+    </div>
+  `).join("");
+
+  atualizarTotal();
+}
+
+function atualizar(id, valor) {
+  quantidades[id] = Math.max(0, Math.min(100, parseInt(valor) || 0));
+  atualizarTotal();
+}
+
+function atualizarTotal() {
+  let quantidadeOvos = 0;
+  let totalCentavos = 0;
+
+  produtos.forEach(p => {
+    const qtd = quantidades[p.id] || 0;
+    quantidadeOvos += qtd * p.eggs_per_unit;
+    totalCentavos += qtd * p.price_cents;
+  });
+
+  document.getElementById("ovos").textContent = quantidadeOvos;
+  document.getElementById("total").textContent = dinheiro(totalCentavos);
+}
+
+document.getElementById("pedido").addEventListener("submit", async function(e) {
+  e.preventDefault();
+
+  const mensagem = document.getElementById("mensagem");
+  const botao = document.getElementById("enviar");
+
+  const itens = produtos
+    .filter(p => (quantidades[p.id] || 0) > 0)
+    .map(p => ({
+      product_id: p.id,
+      quantity: quantidades[p.id]
+    }));
+
+  const ovos = produtos.reduce((soma, p) =>
+    soma + (quantidades[p.id] || 0) * p.eggs_per_unit, 0);
+
+  if (ovos < 36) {
+    mensagem.textContent = "O pedido mínimo é de 36 ovos.";
+    return;
+  }
+
+  if (!itens.length) {
+    mensagem.textContent = "Escolha pelo menos um produto.";
+    return;
+  }
+
+  botao.disabled = true;
+  botao.textContent = "Enviando...";
+  mensagem.textContent = "Registrando seu pedido...";
+
+  const { data, error } = await db.rpc("create_customer_order", {
+    p_full_name: document.getElementById("nome").value.trim(),
+    p_phone: document.getElementById("telefone").value.trim(),
+    p_delivery_address: document.getElementById("endereco").value.trim(),
+    p_delivery_day: document.getElementById("dia").value,
+    p_payment_method: document.getElementById("pagamento").value,
+    p_notes: document.getElementById("observacoes").value.trim(),
+    p_items: itens
+  });
+
+  if (error) {
+    mensagem.textContent = "Não foi possível enviar: " + error.message;
+    botao.disabled = false;
+    botao.textContent = "Enviar pedido";
+    return;
+  }
+
+  const numeroPedido = Array.isArray(data) ? data[0] : data;
+
+  mensagem.textContent =
+    "Pedido recebido com sucesso! Número: " + numeroPedido +
+    ". Aguarde a confirmação da Granja.";
+
+  const texto = encodeURIComponent(
+    "Olá! Fiz um pedido pelo aplicativo da Granja Montanhas de Minas." +
+    "\nPedido: " + numeroPedido +
+    "\nNome: " + document.getElementById("nome").value +
+    "\nTotal de ovos: " + ovos +
+    "\nAguardo a confirmação."
+  );
+
+  window.open("https://wa.me/5533999665537?text=" + texto, "_blank");
+
+  botao.textContent = "Pedido enviado";
+});
+
+carregarProdutos();
+</script>
+</body>
+</html>
